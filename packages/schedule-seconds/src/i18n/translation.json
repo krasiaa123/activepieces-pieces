@@ -1,0 +1,20 @@
+{
+  "Run flows on intervals shorter than a minute.": "Run flows on intervals shorter than a minute.",
+  "Wait for Scheduled Second": "Wait for Scheduled Second",
+  "Holds the run until the second it was scheduled for. Use it as the first step.": "Holds the run until the second it was scheduled for. Use it as the first step.",
+  "Scheduled At": "Scheduled At",
+  "The \"scheduled_at\" value from the trigger. It is filled in for you; if it is empty, pick it from the trigger data.": "The \"scheduled_at\" value from the trigger. It is filled in for you; if it is empty, pick it from the trigger data.",
+  "Every X Seconds": "Every X Seconds",
+  "Cron Expression with Seconds": "Cron Expression with Seconds",
+  "Runs the flow on a fixed interval shorter than a minute.": "Runs the flow on a fixed interval shorter than a minute.",
+  "Runs the flow on a six-field cron expression that starts with seconds.": "Runs the flow on a six-field cron expression that starts with seconds.",
+  "Markdown": "Markdown",
+  "Seconds": "Seconds",
+  "Cron Expression": "Cron Expression",
+  "Timezone": "Timezone",
+  "Add **Wait for Scheduled Second** (from this same piece) as the **first step** of the flow. All runs of a minute are created at the start of that minute, and that step holds each one until its second.": "Add **Wait for Scheduled Second** (from this same piece) as the **first step** of the flow. All runs of a minute are created at the start of that minute, and that step holds each one until its second.",
+  "Whole number from 1 to 59. Every tick is a full flow run: 10 seconds means 8,640 runs a day. Below 5 seconds, runs are likely to start late.": "Whole number from 1 to 59. Every tick is a full flow run: 10 seconds means 8,640 runs a day. Below 5 seconds, runs are likely to start late.",
+  "Second, minute, hour, day of month, month, weekday (0-6). Example: */10 * 9-17 * * 1-5 runs every 10 seconds on weekdays from 9:00 to 17:59.": "Second, minute, hour, day of month, month, weekday (0-6). Example: */10 * 9-17 * * 1-5 runs every 10 seconds on weekdays from 9:00 to 17:59.",
+  "IANA timezone name, e.g. Europe/Sofia or UTC.": "IANA timezone name, e.g. Europe/Sofia or UTC.",
+  "Schedule (Seconds)": "Schedule (Seconds)"
+}
