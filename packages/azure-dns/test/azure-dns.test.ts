@@ -120,6 +120,67 @@ describe('add and remove', () => {
   });
 });
 
+describe('metadata', () => {
+  const update = (props: any) => run('update_record_set_metadata', { record_type: 'A', name: 'www', mode: 'merge', ...props });
+  const www = (metadata: any, extra: any = {}) =>
+    azure.put('A', 'www', { TTL: 60, metadata, ARecords: [{ ipv4Address: '203.0.113.1' }], ...extra });
+
+  it('adds, updates and removes keys and leaves the rest alone', async () => {
+    www({ Owner: 'net', env: 'prod', ticket: '1' });
+    expect(await update({ metadata: { owner: 'dns', cost: 42 }, remove_keys: ['TICKET', 'nope'] })).toMatchObject({
+      changed: true, metadata: { Owner: 'dns', env: 'prod', cost: '42' }, previous_metadata: { ticket: '1' }, ttl: 60, values: ['203.0.113.1'],
+    });
+    expect(azure.sets.get('A/www').properties.metadata).toEqual({ Owner: 'dns', env: 'prod', cost: '42' });
+    const sent = JSON.parse(azure.calls.at(-1)!.body).properties;
+    expect(Object.keys(sent).sort()).toEqual(['ARecords', 'TTL', 'metadata']);
+    const writes = azure.calls.length;
+    expect(await update({ metadata: { owner: 'dns' } })).toMatchObject({ changed: false });
+    expect(azure.calls.slice(writes).some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('replaces or clears everything', async () => {
+    www({ a: '1', b: '2' });
+    expect((await update({ mode: 'replace', metadata: { c: '3' } })).metadata).toEqual({ c: '3' });
+    expect((await update({ mode: 'replace' })).metadata).toEqual({});
+  });
+
+  it('keeps alias targets and concurrent value changes', async () => {
+    www({}, { ARecords: undefined, targetResource: { id: '/some/ip' } });
+    expect(await update({ metadata: { a: '1' } })).toMatchObject({ alias_target_id: '/some/ip', metadata: { a: '1' } });
+    www({});
+    azure.state.beforeWrite = () => www({ theirs: 'x' }, { ARecords: [{ ipv4Address: '203.0.113.99' }] });
+    expect(await update({ metadata: { ours: 'y' } })).toMatchObject({ values: ['203.0.113.99'], metadata: { theirs: 'x', ours: 'y' } });
+  });
+
+  it('rejects unusable input', async () => {
+    await expect(update({ metadata: { a: '1' } })).rejects.toThrow('does not exist');
+    await expect(update({})).rejects.toThrow('Nothing to change');
+    await expect(update({ metadata: { a: '1' }, remove_keys: ['A'] })).rejects.toThrow('both set and removed');
+  });
+
+  it('can be set while writing records', async () => {
+    www({ a: '1' });
+    const write = { record_type: 'A', name: 'www', values: ['203.0.113.1'], metadata: { b: '2' } };
+    expect((await upsert({ ...write, metadata_mode: 'merge' })).metadata).toEqual({ a: '1', b: '2' });
+    expect((await upsert(write)).metadata).toEqual({ b: '2' });
+    const add = { record_type: 'A', name: 'www', value: '203.0.113.1', metadata: { c: '3' } };
+    expect(await run('add_record', add)).toMatchObject({ changed: true, values: ['203.0.113.1'], metadata: { b: '2', c: '3' } });
+    expect(await run('add_record', add)).toMatchObject({ changed: false });
+  });
+
+  it('filters the list', async () => {
+    www({ Owner: 'Net', env: 'prod' });
+    azure.put('A', 'b', { TTL: 1, metadata: { owner: 'net', env: 'test' }, ARecords: [] });
+    azure.put('A', 'c', { TTL: 1, ARecords: [] });
+    const names = async (metadata: any) => (await run('list_record_sets', { metadata })).map((r: any) => r.name);
+    expect(await names({ owner: 'net' })).toEqual(['www', 'b']);
+    expect(await names({ owner: 'net', env: 'prod' })).toEqual(['www']);
+    expect(await names({ env: '*' })).toEqual(['www', 'b']);
+    expect(await names({ missing: '*' })).toEqual([]);
+    expect(await names({})).toHaveLength(3);
+  });
+});
+
 describe('reading and deleting', () => {
   it('follows paging and filters', async () => {
     for (let i = 1; i <= 5; i++) azure.put('A', `h${i}`, { TTL: 1, ARecords: [{ ipv4Address: `203.0.113.${i}` }] });
@@ -213,6 +274,6 @@ describe('record_set_changed trigger', () => {
 
 it('ships complete metadata', () => {
   const metadata = piece.metadata();
-  expect(Object.keys(metadata.actions)).toHaveLength(11);
+  expect(Object.keys(metadata.actions)).toHaveLength(12);
   for (const action of Object.values<any>(metadata.actions)) expect(action.classification && action.audience).toBeTruthy();
 });

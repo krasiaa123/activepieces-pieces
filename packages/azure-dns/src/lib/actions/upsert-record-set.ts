@@ -1,6 +1,7 @@
 import { createAction, Property } from '@activepieces/pieces-framework';
 import { azureDnsAuth } from '../auth';
 import { azureDns } from '../common/dns';
+import { metadataUtils } from '../common/metadata';
 import { dnsProps } from '../common/props';
 import { recordUtils } from '../common/records';
 
@@ -47,7 +48,18 @@ export const upsertRecordSetAction = createAction({
       displayName: 'Metadata',
       description: 'Key-value notes stored with the record set, e.g. owner = platform-team. Leave empty to keep the current metadata.',
       required: false,
-      advanced: true,
+    }),
+    metadata_mode: Property.StaticDropdown({
+      displayName: 'Metadata Mode',
+      description: 'What happens to metadata already on the record set when you fill in Metadata.',
+      required: false,
+      defaultValue: 'replace',
+      options: {
+        options: [
+          { label: 'Replace all metadata', value: 'replace' },
+          { label: 'Add or update these keys, keep the rest', value: 'merge' },
+        ],
+      },
     }),
   },
   async run(context) {
@@ -66,7 +78,7 @@ export const upsertRecordSetAction = createAction({
     if (!aliasTargetId && values.length === 0) {
       throw new Error('Add at least one value. To remove the record set, use Delete Record Set.');
     }
-    const metadata = azureDns.toStringMap(propsValue.metadata ?? {});
+    const metadata = metadataUtils.toStringMap(propsValue.metadata);
 
     return await azureDns.withConflictRetry(async () => {
       const existing = await azureDns.findRecordSet(auth, ref);
@@ -79,7 +91,10 @@ export const upsertRecordSetAction = createAction({
         values,
         aliasTargetId,
         ttl: azureDns.resolveTtl(propsValue.ttl, existing?.ttl),
-        metadata: Object.keys(metadata).length > 0 ? metadata : (existing?.metadata ?? {}),
+        metadata:
+          Object.keys(metadata).length > 0 && propsValue.metadata_mode !== 'merge'
+            ? metadata
+            : metadataUtils.merge(existing?.metadata ?? {}, metadata),
         condition: azureDns.unchangedSince(existing),
       });
       return { created, ...recordSet, previous_values: existing?.values ?? [] };

@@ -111,13 +111,18 @@ async function listRecordSets(auth: AzureDnsAuthValue, zone: ZoneRef): Promise<R
 }
 
 async function findRecordSet(auth: AzureDnsAuthValue, ref: RecordSetRef): Promise<RecordSet | null> {
+  const resource = await findRecordSetResource(auth, ref);
+  return resource ? recordUtils.toRecordSet(resource) : null;
+}
+
+async function findRecordSetResource(auth: AzureDnsAuthValue, ref: RecordSetRef): Promise<RecordSetResource | null> {
   try {
     const { body } = await azureClient.request<RecordSetResource>({
       auth,
       method: HttpMethod.GET,
       path: recordSetPath(ref),
     });
-    return recordUtils.toRecordSet(body);
+    return body;
   } catch (error) {
     if (!hasStatus(error, 404)) throw error;
     // A missing zone is also a 404, and must not be mistaken for a missing record set.
@@ -151,6 +156,31 @@ async function putRecordSet({
     },
   });
   return { created: status === 201, recordSet: recordUtils.toRecordSet(body) };
+}
+
+/** Writes back the properties exactly as Azure returned them, with only the metadata changed. */
+async function putMetadata({
+  auth,
+  ref,
+  resource,
+  metadata,
+}: {
+  auth: AzureDnsAuthValue;
+  ref: RecordSetRef;
+  resource: RecordSetResource;
+  metadata: Record<string, string>;
+}): Promise<RecordSet> {
+  const isAlias = recordUtils.toRecordSet(resource).alias_target_id !== null;
+  const dropped = ['fqdn', 'provisioningstate', 'metadata', ...(isAlias ? [] : ['targetresource'])];
+  const kept = Object.entries(resource.properties ?? {}).filter(([key]) => !dropped.includes(key.toLowerCase()));
+  const { body } = await azureClient.request<RecordSetResource>({
+    auth,
+    method: HttpMethod.PUT,
+    path: recordSetPath(ref),
+    headers: resource.etag ? { 'If-Match': resource.etag } : {},
+    body: { properties: { ...Object.fromEntries(kept), metadata } },
+  });
+  return recordUtils.toRecordSet(body);
 }
 
 async function deleteRecordSet(
@@ -200,15 +230,6 @@ function resolveTtl(input: number | undefined | null, fallback?: number | null):
   return ttl;
 }
 
-/** Tags and metadata only accept text values. */
-function toStringMap(input: Record<string, unknown>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(input)
-      .filter(([key]) => key.trim() !== '')
-      .map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value ?? '')]),
-  );
-}
-
 function hasStatus(error: unknown, status: number): boolean {
   return error instanceof AzureApiError && error.status === status;
 }
@@ -235,12 +256,13 @@ export const azureDns = {
   listResourceGroups,
   listRecordSets,
   findRecordSet,
+  findRecordSetResource,
   putRecordSet,
+  putMetadata,
   deleteRecordSet,
   withConflictRetry,
   unchangedSince,
   resolveTtl,
-  toStringMap,
   hasStatus,
 };
 

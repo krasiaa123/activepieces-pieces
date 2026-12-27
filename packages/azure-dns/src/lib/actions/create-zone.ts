@@ -1,6 +1,7 @@
 import { createAction, Property } from '@activepieces/pieces-framework';
 import { azureDnsAuth } from '../auth';
 import { azureDns } from '../common/dns';
+import { metadataUtils } from '../common/metadata';
 import { dnsProps } from '../common/props';
 
 export const createZoneAction = createAction({
@@ -35,7 +36,7 @@ export const createZoneAction = createAction({
       auth: context.auth,
       resourceGroup: resource_group,
       name,
-      tags: azureDns.toStringMap(tags ?? {}),
+      tags: metadataUtils.toStringMap(tags),
     });
   },
 });

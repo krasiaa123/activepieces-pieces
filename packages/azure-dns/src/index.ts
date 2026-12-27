@@ -9,6 +9,7 @@ import { getZoneAction } from './lib/actions/get-zone';
 import { listRecordSetsAction } from './lib/actions/list-record-sets';
 import { listZonesAction } from './lib/actions/list-zones';
 import { removeRecordAction } from './lib/actions/remove-record';
+import { updateMetadataAction } from './lib/actions/update-metadata';
 import { upsertRecordSetAction } from './lib/actions/upsert-record-set';
 import { azureDnsAuth } from './lib/auth';
 import { azureClient } from './lib/common/client';
@@ -30,6 +31,7 @@ export const azureDns = createPiece({
     upsertRecordSetAction,
     addRecordAction,
     removeRecordAction,
+    updateMetadataAction,
     deleteRecordSetAction,
     getRecordSetAction,
     listRecordSetsAction,

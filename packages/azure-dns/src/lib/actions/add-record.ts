@@ -1,6 +1,7 @@
-import { createAction } from '@activepieces/pieces-framework';
+import { createAction, Property } from '@activepieces/pieces-framework';
 import { azureDnsAuth } from '../auth';
 import { azureDns } from '../common/dns';
+import { metadataUtils } from '../common/metadata';
 import { dnsProps } from '../common/props';
 import { recordUtils } from '../common/records';
 
@@ -22,6 +23,11 @@ export const addRecordAction = createAction({
     name: dnsProps.recordName(),
     value: dnsProps.value('The value to add.'),
     ttl: dnsProps.ttl('Applies to the whole record set. Leave empty to keep the current TTL, or to use 3600 for a new record set.'),
+    metadata: Property.Object({
+      displayName: 'Metadata',
+      description: 'Key-value notes to add to or update on the record set, e.g. owner = platform-team. Other keys are kept.',
+      required: false,
+    }),
   },
   async run(context) {
     const { propsValue, auth } = context;
@@ -40,8 +46,9 @@ export const addRecordAction = createAction({
       }
       const current = existing?.values ?? [];
       const ttl = azureDns.resolveTtl(propsValue.ttl, existing?.ttl);
+      const metadata = metadataUtils.merge(existing?.metadata ?? {}, metadataUtils.toStringMap(propsValue.metadata));
       const present = current.some((item) => recordUtils.sameValue(type, item, value));
-      if (existing && present && ttl === existing.ttl) {
+      if (existing && present && ttl === existing.ttl && metadataUtils.equals(existing.metadata, metadata)) {
         return { changed: false, ...existing };
       }
       if (type === 'CNAME' && current.length > 0 && !present) {
@@ -52,7 +59,7 @@ export const addRecordAction = createAction({
         ref,
         ttl,
         values: present ? current : [...current, value],
-        metadata: existing?.metadata ?? {},
+        metadata,
         condition: azureDns.unchangedSince(existing),
       });
       return { changed: true, ...recordSet };
