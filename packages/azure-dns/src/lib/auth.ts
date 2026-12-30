@@ -1,5 +1,4 @@
 import { PieceAuth, Property } from '@activepieces/pieces-framework';
-import { azureClient } from './common/client';
 import { azureDns } from './common/dns';
 
 export const azureDnsAuth = PieceAuth.CustomAuth({
@@ -53,15 +52,10 @@ export const azureDnsAuth = PieceAuth.CustomAuth({
   },
   validate: async ({ auth }) => {
     try {
-      const { access_token } = await azureClient.getAccessToken(auth);
-      await azureDns.listZones({ access_token, props: auth });
+      await azureDns.listZones({ props: auth });
       return { valid: true };
     } catch (error) {
       return { valid: false, error: error instanceof Error ? error.message : String(error) };
     }
-  },
-  refresh: {
-    generate: async ({ auth }) => azureClient.getAccessToken(auth),
-    defaultExpiresIn: 3600,
   },
 });

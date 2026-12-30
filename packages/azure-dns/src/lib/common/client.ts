@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import { httpClient, HttpError, HttpMethod } from '@activepieces/pieces-common';
 
 const DNS_API_VERSION = '2018-05-01';
 const RESOURCES_API_VERSION = '2021-04-01';
 const REQUEST_TIMEOUT_MS = 30000;
+const TOKEN_RENEWAL_MARGIN_MS = 5 * 60 * 1000;
+
+const tokenCache = new Map<string, CachedToken>();
 
 const CLOUDS = {
   public: {
@@ -37,9 +41,26 @@ function managementUrl(credentials: AzureDnsCredentials): string {
   return endpoints(credentials).management;
 }
 
-async function getAccessToken(
-  credentials: AzureDnsCredentials,
-): Promise<{ access_token: string; expires_in: number }> {
+/**
+ * Tokens are obtained here rather than through the framework's `refresh` hook: when that renewal
+ * fails or times out, the server passes on the expired token and every call ends in HTTP 401.
+ */
+async function getAccessToken(credentials: AzureDnsCredentials): Promise<string> {
+  const key = cacheKey(credentials);
+  const cached = tokenCache.get(key);
+  if (cached && cached.renewAt > Date.now()) {
+    return cached.token;
+  }
+  const token = await requestToken(credentials);
+  tokenCache.set(key, token);
+  return token.token;
+}
+
+function cacheKey({ cloud, tenantId, clientId, clientSecret }: AzureDnsCredentials): string {
+  return createHash('sha256').update(JSON.stringify([cloud, tenantId, clientId, clientSecret])).digest('hex');
+}
+
+async function requestToken(credentials: AzureDnsCredentials): Promise<CachedToken> {
   const { login, management } = endpoints(credentials);
   try {
     const response = await httpClient.sendRequest<{
@@ -56,12 +77,14 @@ async function getAccessToken(
         scope: `${management}/.default`,
       },
       timeout: REQUEST_TIMEOUT_MS,
+      retries: 2,
       // Without this the client secret would end up in logged errors.
       redactBodyInErrors: true,
     });
+    const lifetimeMs = (Number(response.body.expires_in) || 0) * 1000;
     return {
-      access_token: response.body.access_token,
-      expires_in: Number(response.body.expires_in),
+      token: response.body.access_token,
+      renewAt: Date.now() + lifetimeMs - TOKEN_RENEWAL_MARGIN_MS,
     };
   } catch (error) {
     throw toAzureError(error, 'Microsoft Entra ID sign-in failed');
@@ -76,12 +99,6 @@ async function request<T>({
   body,
   headers,
 }: RequestParams): Promise<{ status: number; body: T }> {
-  if (!auth.access_token) {
-    throw new AzureApiError(
-      'The connection has no access token. Reconnect Azure DNS and try again.',
-      undefined,
-    );
-  }
   const url = new URL(path, managementUrl(auth.props));
   if (url.origin !== managementUrl(auth.props)) {
     // nextLink comes from a response: never send the token to another host.
@@ -90,18 +107,26 @@ async function request<T>({
   if (!url.searchParams.has('api-version')) {
     url.searchParams.set('api-version', apiVersion);
   }
-  try {
-    const response = await httpClient.sendRequest<T & object>({
+  const send = async () =>
+    httpClient.sendRequest<T & object>({
       method,
       url: url.toString(),
-      headers: { ...headers, Authorization: `Bearer ${auth.access_token}` },
+      headers: { ...headers, Authorization: `Bearer ${await getAccessToken(auth.props)}` },
       body,
       timeout: REQUEST_TIMEOUT_MS,
       // Only reads are retried: a replayed conditional write would report a false conflict.
       retries: method === HttpMethod.GET ? 2 : 0,
     });
+  try {
+    const response = await send().catch((error) => {
+      if (!(error instanceof HttpError) || error.response.status !== 401) throw error;
+      // A 401 means nothing was executed, so one retry with a new token is safe for writes too.
+      tokenCache.delete(cacheKey(auth.props));
+      return send();
+    });
     return { status: response.status, body: response.body };
   } catch (error) {
+    if (error instanceof AzureApiError) throw error;
     throw toAzureError(error, 'Azure DNS request failed');
   }
 }
@@ -181,9 +206,10 @@ export type AzureDnsCredentials = {
 };
 
 export type AzureDnsAuthValue = {
-  access_token?: string;
   props: AzureDnsCredentials;
 };
+
+type CachedToken = { token: string; renewAt: number };
 
 type RequestParams = {
   auth: AzureDnsAuthValue;

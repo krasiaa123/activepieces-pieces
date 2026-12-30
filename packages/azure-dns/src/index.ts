@@ -43,7 +43,7 @@ export const azureDns = createPiece({
       auth: azureDnsAuth,
       description: 'Call any Azure Resource Manager endpoint. Add the api-version query parameter, e.g. 2018-05-01 for Azure DNS.',
       baseUrl: (auth) => (auth ? azureClient.managementUrl(auth.props) : 'https://management.azure.com'),
-      authMapping: async (auth) => ({ Authorization: `Bearer ${auth.access_token}` }),
+      authMapping: async (auth) => ({ Authorization: `Bearer ${await azureClient.getAccessToken(auth.props)}` }),
     }),
   ],
   triggers: [recordSetChangedTrigger],

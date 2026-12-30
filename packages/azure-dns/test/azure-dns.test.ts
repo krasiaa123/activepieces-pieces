@@ -219,8 +219,50 @@ describe('connection', () => {
     azure.state.zonesStatus = 403;
     expect((await validate({})).error).toContain('DNS Zone Contributor');
   });
-  it('returns the token lifetime for renewal', async () => {
-    expect(await piece.auth.refresh.generate({ auth: auth.props })).toEqual({ access_token: 'tok', expires_in: 3599 });
+  describe('tokens', () => {
+    // A distinct client per test keeps the module-level token cache out of the way.
+    const fresh = (clientId: string) => ({ ...auth, props: { ...auth.props, clientId } });
+    const logins = () => azure.calls.filter((c) => c.url.host === 'login.microsoftonline.com').length;
+
+    it('ignores an expired token handed over by the server, and reuses its own', async () => {
+      await run('list_record_sets', {}, fresh('a'));
+      await run('list_record_sets', {}, fresh('a'));
+      expect(logins()).toBe(1);
+      expect(azure.calls.some((c) => c.headers['authorization']?.includes('expired-token'))).toBe(false);
+      expect(piece.auth.refresh).toBeUndefined();
+    });
+    it('renews before expiry', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        await run('list_record_sets', {}, fresh('b'));
+        vi.setSystemTime(Date.now() + 56 * 60_000);
+        await run('list_record_sets', {}, fresh('b'));
+        expect(logins()).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('recovers from a 401', async () => {
+      await run('list_record_sets', {}, fresh('rotating'));
+      azure.state.validToken = 'rotated';
+      const write = { record_type: 'A', name: 'x', values: ['203.0.113.1'], if_exists: 'replace' };
+      expect(await run('upsert_record_set', write, fresh('rotating'))).toMatchObject({ created: true });
+      expect(logins()).toBe(2);
+    });
+    it('survives a brief sign-in outage', async () => {
+      azure.state.loginFailures = 1;
+      expect(await run('list_record_sets', {}, fresh('d'))).toEqual([]);
+    });
+    it('reports a sign-in failure as such', async () => {
+      const bad = { ...auth, props: { ...auth.props, clientSecret: 'nope' } };
+      await expect(run('list_record_sets', {}, bad)).rejects.toThrow(/^Microsoft Entra ID sign-in failed \(HTTP 401\): AADSTS7000215/);
+    });
+    it('is used by the custom API call too', async () => {
+      const result = await piece.getAction('custom_api_call').run({
+        auth: fresh('e'), propsValue: { url: { url: `${ZONE_ID}?api-version=2018-05-01` }, method: 'GET', headers: {}, queryParams: {} },
+      });
+      expect(result.status).toBe(200);
+    });
   });
   it('never sends the token to a host other than Azure', async () => {
     azure.state.nextLinkHost = 'https://evil.example';

@@ -7,7 +7,7 @@ export const ZONE_ID = `/subscriptions/${SUB}/resourceGroups/rg-dns/providers/Mi
 export function fakeAzure() {
   const sets = new Map<string, any>();
   const calls: { method: string; url: URL; headers: Record<string, string>; body: any }[] = [];
-  const state = { version: 0, pageSize: 2, beforeWrite: undefined as undefined | (() => void), zonesStatus: 200, nextLinkHost: 'https://management.azure.com' };
+  const state = { version: 0, pageSize: 2, beforeWrite: undefined as undefined | (() => void), zonesStatus: 200, validToken: 'tok', loginFailures: 0, nextLinkHost: 'https://management.azure.com' };
 
   const put = (type: string, name: string, properties: any) => {
     const key = `${type}/${name}`;
@@ -27,11 +27,12 @@ export function fakeAzure() {
     const headers = Object.fromEntries(Object.entries(init.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     calls.push({ method: init.method, url, headers, body: init.body });
     if (url.host === 'login.microsoftonline.com') {
+      if (state.loginFailures-- > 0) return reply(503, {});
       return new URLSearchParams(init.body).get('client_secret') === 'good'
-        ? reply(200, { access_token: 'tok', expires_in: 3599 })
+        ? reply(200, { access_token: state.validToken, expires_in: 3599 })
         : reply(401, { error: 'invalid_client', error_description: 'AADSTS7000215: Invalid client secret provided.\r\nTrace ID: x' });
     }
-    if (headers['authorization'] !== 'Bearer tok') return fail(401, 'InvalidAuthenticationToken');
+    if (headers['authorization'] !== `Bearer ${state.validToken}`) return fail(401, 'ExpiredAuthenticationToken');
     if (!url.searchParams.get('api-version')) return fail(400, 'MissingApiVersionParameter');
     const path = url.pathname.toLowerCase();
     if (/\/dnszones$/.test(path)) {
@@ -76,7 +77,7 @@ export function fakeAzure() {
 }
 
 export const auth = {
-  type: 'CUSTOM_AUTH', access_token: 'tok',
+  type: 'CUSTOM_AUTH', access_token: 'expired-token-stored-by-the-server',
   props: { cloud: 'public', tenantId: 't', clientId: 'c', clientSecret: 'good', subscriptionId: SUB },
 } as any;
 
