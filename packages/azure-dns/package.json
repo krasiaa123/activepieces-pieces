@@ -1,6 +1,13 @@
 {
   "name": "@krasiaa123/piece-azure-dns",
-  "version": "0.0.3",
+  "version": "0.0.4",
+  "description": "Activepieces piece for managing Azure DNS zones and records",
+  "keywords": [
+    "activepieces",
+    "azure",
+    "dns",
+    "azure-dns"
+  ],
   "type": "commonjs",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
