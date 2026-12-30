@@ -1,6 +1,7 @@
 {
   "name": "@krasiaa123/piece-azure-dns",
   "version": "0.0.4",
+  "license": "MIT",
   "description": "Activepieces piece for managing Azure DNS zones and records",
   "keywords": [
     "activepieces",

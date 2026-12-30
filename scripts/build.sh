@@ -63,12 +63,13 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT"
 tar xzf "$DEST"/dist/*.tgz -C "$STAGE"
 [ -f "$SRC/README.md" ] && cp "$SRC/README.md" "$STAGE/package/"
+cp "$ROOT/LICENSE" "$STAGE/package/"
 node - "$SRC/package.json" "$STAGE/package/package.json" <<'JS'
 const fs = require('fs');
 const [source, target] = process.argv.slice(2);
-const { name, description, keywords } = JSON.parse(fs.readFileSync(source, 'utf8'));
+const { name, license, description, keywords } = JSON.parse(fs.readFileSync(source, 'utf8'));
 const json = JSON.parse(fs.readFileSync(target, 'utf8'));
-fs.writeFileSync(target, JSON.stringify({ ...json, name, description, keywords }, null, 2) + '\n');
+fs.writeFileSync(target, JSON.stringify({ ...json, name, license, description, keywords }, null, 2) + '\n');
 JS
 cd "$OUT"
 npm pack "$STAGE/package"

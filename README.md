@@ -23,3 +23,7 @@ The script checks out Activepieces into `.build`, then builds, lints, tests and 
 2. Run `scripts/build.sh <piece>`.
 3. Run `npm publish dist/<file>.tgz --access public`.
 4. Commit, then tag it as `<piece>-v<version>`.
+
+## License
+
+[MIT](LICENSE). The Azure DNS icon belongs to Microsoft and is not covered by it.
